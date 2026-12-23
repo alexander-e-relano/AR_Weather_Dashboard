@@ -82,8 +82,9 @@ public static class OpenMeteoMapper
 
     public static IReadOnlyList<HourlyPoint> UpcomingHours(IReadOnlyList<HourlyPoint> hourly, DateTimeOffset now, int count)
     {
+        var currentHour = new DateTimeOffset(now.Year, now.Month, now.Day, now.Hour, 0, 0, now.Offset);
         return hourly
-            .Where(h => h.Time >= now.AddMinutes(-30))
+            .Where(h => h.Time >= currentHour)
             .Take(count)
             .ToList();
     }

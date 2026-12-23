@@ -1,13 +1,17 @@
 <section class="card dashboard-card" data-card="@CardId" aria-labelledby="@HeadingId">
     <div class="card-head">
-        <h2 id="@HeadingId">@Title</h2>
-        <div class="card-tools">
+        <div class="card-heading">
+            <h2 id="@HeadingId">@Title</h2>
             @if (Subtitle is not null)
             {
-                <p>@Subtitle</p>
+                <p class="card-subtitle">@Subtitle</p>
             }
-            <button type="button" class="icon-btn" disabled="@IsFirst" aria-label="@($"Move {Title} up")" @onclick="() => OnMove.InvokeAsync(-1)">↑</button>
-            <button type="button" class="icon-btn" disabled="@IsLast" aria-label="@($"Move {Title} down")" @onclick="() => OnMove.InvokeAsync(1)">↓</button>
+        </div>
+        <div class="card-tools">
+            <div class="card-reorder">
+                <button type="button" class="icon-btn" disabled="@IsFirst" aria-label="@($"Move {Title} up")" @onclick="() => OnMove.InvokeAsync(-1)">↑</button>
+                <button type="button" class="icon-btn" disabled="@IsLast" aria-label="@($"Move {Title} down")" @onclick="() => OnMove.InvokeAsync(1)">↓</button>
+            </div>
         </div>
     </div>
     @ChildContent

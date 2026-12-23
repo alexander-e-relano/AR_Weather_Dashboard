@@ -32,7 +32,7 @@ public static class MetNorwayMapper
             ?? currentPoint.Data?.Next6Hours?.Details?.PrecipitationAmount
             ?? 0;
 
-        var hourly = series.Take(48).Select(point =>
+        var hourly = series.Take(49).Select(point =>
         {
             var details = point.Data?.Instant?.Details ?? new MetNorwayInstantDetails();
             var pointSymbol = SymbolOf(point);

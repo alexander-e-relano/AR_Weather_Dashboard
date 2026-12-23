@@ -138,8 +138,13 @@ button, input { font: inherit; }
     gap: 0.75rem;
 }
 
-.topbar, .card-head, .drawer-head {
+.topbar, .drawer-head {
     align-items: center;
+    justify-content: space-between;
+}
+
+.card-head {
+    align-items: flex-start;
     justify-content: space-between;
 }
 
@@ -428,6 +433,8 @@ legend { padding: 0 0.3rem; color: var(--muted); }
 
 .source-badge {
     display: inline-flex;
+    width: fit-content;
+    align-self: flex-start;
     margin: 0.2rem 0 0;
     padding: 0.15rem 0.55rem;
     border-radius: 999px;
@@ -435,7 +442,10 @@ legend { padding: 0 0.3rem; color: var(--muted); }
     font-size: 0.82rem;
     font-weight: 650;
 }
-.card-tools { display: flex; align-items: center; gap: 0.4rem; }
+.card-heading { min-width: 0; }
+.card-subtitle { margin: 0.15rem 0 0; }
+.card-tools { display: flex; align-items: center; gap: 0.4rem; flex: 0 0 auto; }
+.card-reorder { display: flex; align-items: center; gap: 0.4rem; }
 .radar-map { height: 280px; width: 100%; border-radius: 0.9rem; overflow: hidden; margin: 0.6rem 0; }
 .radar-controls { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; }
 .radar-controls input[type="range"] { flex: 1 1 10rem; }
@@ -486,4 +496,23 @@ legend { padding: 0 0.3rem; color: var(--muted); }
     .rain-labels { font-size: 0.68rem; }
     .marine-grid, .history-grid { grid-template-columns: 1fr; }
     .radar-map { height: 220px; }
+}
+
+@media (max-width: 480px) {
+    .card-head {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: start;
+        column-gap: 0.5rem;
+        row-gap: 0.15rem;
+    }
+    .card-heading { grid-column: 1; }
+    .card-reorder { grid-column: 2; grid-row: 1; }
+    .card-tools { display: contents; }
+    .card-tools > p:not(.card-subtitle) { display: none; }
+    .card-subtitle {
+        grid-column: 1 / -1;
+        white-space: nowrap;
+    }
+    .card-head h2 { white-space: nowrap; }
 }
