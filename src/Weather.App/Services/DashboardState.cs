@@ -85,6 +85,7 @@ public sealed class DashboardState : IAsyncDisposable
     public string? LocationNotice { get; private set; }
     public bool CanInstall { get; private set; }
     public bool IsInstalled { get; private set; }
+    public bool ExtrasReady { get; private set; }
 
     public DateTimeOffset LocationNow =>
         Forecast is null
@@ -340,6 +341,7 @@ public sealed class DashboardState : IAsyncDisposable
             Error = null;
             Marine = null;
             Historical = null;
+            ExtrasReady = false;
             Notify();
 
             await SyncUrlAsync();
@@ -454,6 +456,7 @@ public sealed class DashboardState : IAsyncDisposable
         Marine = marineTask.Result ?? new MarineSnapshot { IsAvailable = false };
         RadarFrames = radarTask.Result ?? [];
         Historical = historyTask.Result;
+        ExtrasReady = true;
     }
 
     private static async Task<T?> Safe<T>(Func<Task<T>> action)

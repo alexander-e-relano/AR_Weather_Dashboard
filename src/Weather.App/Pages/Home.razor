@@ -76,7 +76,7 @@
         <p class="banner error" role="alert">@State.Error</p>
     }
 
-    <main id="main-content" class="dashboard">
+    <main id="main-content" class="dashboard" data-extras-ready="@(State.ExtrasReady ? "true" : "false")">
         @if (State.IsLoading && State.Forecast is null)
         {
             <p class="loading-copy">Loading forecast…</p>
