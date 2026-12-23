@@ -1,0 +1,4 @@
+*.js binary
+*.wasm binary
+*.dll binary
+*.pdb binary

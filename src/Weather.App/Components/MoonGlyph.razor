@@ -1,0 +1,26 @@
+<svg class="moon-glyph" viewBox="0 0 64 64" aria-hidden="true">
+    <circle cx="32" cy="32" r="18" fill="#d7e4ff" />
+    <circle cx="@ShadowCx" cy="32" r="18" fill="#1a2438" opacity="@ShadowOpacity" />
+</svg>
+
+@code {
+    [Parameter] public double Phase { get; set; }
+
+    private string ShadowCx
+    {
+        get
+        {
+            // Shift a covering disk to approximate illumination.
+            var p = Phase - Math.Floor(Phase);
+            var shift = p <= 0.5 ? 18 * (1 - (p * 4)) : -18 * (1 - ((1 - p) * 4));
+            if (p > 0.25 && p < 0.75)
+            {
+                shift = p < 0.5 ? 18 - ((p - 0.25) * 72) : -18 + ((0.75 - p) * 72);
+            }
+
+            return (32 + shift).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+        }
+    }
+
+    private string ShadowOpacity => Phase is > 0.47 and < 0.53 ? "0" : "0.92";
+}

@@ -1,0 +1,426 @@
+﻿@page "/"
+@implements IDisposable
+@inject DashboardState State
+
+<PageTitle>AR Weather@(State.Forecast is null ? "" : $" · {State.Active.DisplayName}")</PageTitle>
+
+<div class="app-shell">
+    <header class="topbar">
+        <div class="brand">
+            <span class="brand-mark" aria-hidden="true">AR</span>
+            <div>
+                <p class="brand-kicker">AR Weather</p>
+                <h1>Forecast dashboard</h1>
+            </div>
+        </div>
+        <div class="topbar-actions">
+            <button type="button" class="ghost-btn" @onclick="() => ToggleLocations()" aria-expanded="@State.LocationsOpen" aria-controls="locations-panel">
+                Locations
+            </button>
+            <button type="button" class="ghost-btn" @onclick="() => ToggleSettings()" aria-expanded="@State.SettingsOpen" aria-controls="settings-panel">
+                Settings
+            </button>
+        </div>
+    </header>
+
+    <section class="search-row" aria-label="Find a location">
+        <label class="sr-only" for="location-search">Search for a city</label>
+        <input id="location-search"
+               class="search-input"
+               type="search"
+               placeholder="Search city or place"
+               autocomplete="off"
+               value="@State.SearchQuery"
+               @oninput="OnSearchInput" />
+        <button type="button" class="solid-btn" @onclick="UseMyLocation">Use my location</button>
+    </section>
+
+    @if (State.SearchResults.Count > 0 || State.IsSearching || State.SearchMessage is not null)
+    {
+        <ul class="search-results" role="listbox" aria-label="Search results">
+            @if (State.IsSearching)
+            {
+                <li class="muted">Searching…</li>
+            }
+            @foreach (var result in State.SearchResults)
+            {
+                <li>
+                    <button type="button" class="result-btn" @onclick="() => State.AddSearchResultAsync(result)">
+                        <strong>@result.Name</strong>
+                        <span>@FormatPlace(result)</span>
+                    </button>
+                </li>
+            }
+            @if (State.SearchMessage is not null)
+            {
+                <li class="muted">@State.SearchMessage</li>
+            }
+        </ul>
+    }
+
+    @if (State.LocationNotice is not null)
+    {
+        <p class="notice" role="status">@State.LocationNotice</p>
+    }
+
+    @if (State.OfflineBanner is not null)
+    {
+        <p class="banner" role="status">@State.OfflineBanner</p>
+    }
+
+    @if (State.Error is not null)
+    {
+        <p class="banner error" role="alert">@State.Error</p>
+    }
+
+    <main id="main-content" class="dashboard">
+        @if (State.IsLoading && State.Forecast is null)
+        {
+            <p class="loading-copy">Loading forecast…</p>
+        }
+        else if (State.Forecast is { } forecast)
+        {
+            var current = forecast.Current;
+            var condition = WmoWeatherMapper.Map(current.WeatherCode, current.IsDay);
+            var today = forecast.Daily.FirstOrDefault();
+            var hours = OpenMeteoHours(forecast);
+            var rain = RainSummarizer.Summarize(forecast.Minutely15, State.LocationNow);
+            var moon = MoonPhaseCalculator.Calculate(DateTimeOffset.UtcNow);
+            var heroClass = WmoWeatherMapper.GradientClass(condition.Mood, current.IsDay);
+
+            <section class="hero @heroClass" aria-labelledby="hero-place">
+                <div class="hero-copy">
+                    <p class="eyebrow">@State.Active.Subtitle</p>
+                    <h2 id="hero-place">@State.Active.DisplayName</h2>
+                    <p class="hero-time">@WeatherHelpers.FormatLocalTime(State.LocationNow) · @forecast.Timezone</p>
+                    <p class="hero-condition">@condition.Label</p>
+                    <p class="hero-updated">
+                        Updated @WeatherHelpers.FormatLocalTime(forecast.Current.Time)
+                        @if (State.IsRefreshing)
+                        {
+                            <span> · refreshing</span>
+                        }
+                    </p>
+                    <button type="button" class="solid-btn" @onclick="Refresh" disabled="@State.IsRefreshing">Refresh</button>
+                </div>
+                <div class="hero-metrics">
+                    <WeatherIcon IconKey="@condition.IconKey" CssClass="hero-icon" />
+                    <p class="hero-temp">@UnitConverter.FormatTemperature(current.TemperatureC, State.Units.Temperature)</p>
+                    <p class="hero-feels">Feels like @UnitConverter.FormatTemperature(current.ApparentTemperatureC, State.Units.Temperature)</p>
+                    @if (today is not null)
+                    {
+                        <p class="hero-range">
+                            H @UnitConverter.FormatTemperature(today.TemperatureMaxC, State.Units.Temperature)
+                            · L @UnitConverter.FormatTemperature(today.TemperatureMinC, State.Units.Temperature)
+                        </p>
+                    }
+                </div>
+            </section>
+
+            <section class="card" aria-labelledby="hourly-heading">
+                <div class="card-head">
+                    <h2 id="hourly-heading">Hourly forecast</h2>
+                    <p>Next @hours.Count hours</p>
+                </div>
+                <div class="hourly-strip" tabindex="0">
+                    @foreach (var hour in hours)
+                    {
+                        var hourCondition = WmoWeatherMapper.Map(hour.WeatherCode, hour.IsDay);
+                        <article class="hour-chip">
+                            <p>@WeatherHelpers.FormatHourLabel(hour.Time)</p>
+                            <WeatherIcon IconKey="@hourCondition.IconKey" CssClass="chip-icon" />
+                            <strong>@UnitConverter.FormatTemperature(hour.TemperatureC, State.Units.Temperature)</strong>
+                            <span>@hour.PrecipitationProbability%</span>
+                        </article>
+                    }
+                </div>
+                @{
+                    var temps = hours.Select(h => UnitConverter.ConvertTemperature(h.TemperatureC, State.Units.Temperature)).ToList();
+                    var pops = hours.Select(h => (double)h.PrecipitationProbability).ToList();
+                    var tempChart = ChartGeometry.BuildTemperatureCurve(temps, 720, 160, 16);
+                    var rainBars = ChartGeometry.BuildRainBars(pops, 720, 72, 16, 3, 100);
+                }
+                <svg class="chart" viewBox="0 0 720 232" role="img" aria-label="Hourly temperature and precipitation chance">
+                    <path d="@tempChart.AreaPath" class="chart-area"></path>
+                    <path d="@tempChart.LinePath" class="chart-line"></path>
+                    @foreach (var point in tempChart.Points)
+                    {
+                        <circle cx="@F(point.X)" cy="@F(point.Y)" r="2.4" class="chart-dot"></circle>
+                    }
+                    <g transform="translate(0 160)">
+                        @foreach (var bar in rainBars)
+                        {
+                            <rect x="@F(bar.X)" y="@F(bar.Y)" width="@F(bar.Width)" height="@F(Math.Max(bar.Height, bar.Value > 0 ? 2 : 0))" rx="2" class="chart-bar"></rect>
+                        }
+                    </g>
+                </svg>
+            </section>
+
+            <section class="card" aria-labelledby="daily-heading">
+                <div class="card-head">
+                    <h2 id="daily-heading">10-day forecast</h2>
+                </div>
+                @{
+                    var weekMin = forecast.Daily.Min(d => d.TemperatureMinC);
+                    var weekMax = forecast.Daily.Max(d => d.TemperatureMaxC);
+                    var span = Math.Max(1, weekMax - weekMin);
+                    var todayDate = DateOnly.FromDateTime(State.LocationNow.DateTime);
+                }
+                <ol class="daily-list">
+                    @foreach (var day in forecast.Daily)
+                    {
+                        var dayCondition = WmoWeatherMapper.Map(day.WeatherCode, true);
+                        var left = ((day.TemperatureMinC - weekMin) / span) * 100;
+                        var width = Math.Max(8, ((day.TemperatureMaxC - day.TemperatureMinC) / span) * 100);
+                        <li class="daily-row">
+                            <span class="daily-name">@WeatherHelpers.FormatDayName(day.Date, todayDate)</span>
+                            <WeatherIcon IconKey="@dayCondition.IconKey" CssClass="chip-icon" />
+                            <span class="daily-pop">@day.PrecipitationProbabilityMax%</span>
+                            <span class="daily-low">@UnitConverter.FormatTemperature(day.TemperatureMinC, State.Units.Temperature)</span>
+                            <span class="range-track" aria-hidden="true">
+                                <span class="range-fill" style="left:@F(left)%;width:@F(width)%"></span>
+                            </span>
+                            <span class="daily-high">@UnitConverter.FormatTemperature(day.TemperatureMaxC, State.Units.Temperature)</span>
+                        </li>
+                    }
+                </ol>
+            </section>
+
+            <section class="card rain-card" aria-labelledby="rain-heading">
+                <div class="card-head">
+                    <h2 id="rain-heading">Next 2 hours</h2>
+                    <p>@UnitConverter.FormatPrecipitation(rain.TotalMm, State.Units.Precipitation) total</p>
+                </div>
+                <p class="rain-headline">@rain.Headline</p>
+                @{
+                    var rainMax = Math.Max(0.4, rain.Buckets.Max(b => b.PrecipitationMm));
+                    var rainChart = ChartGeometry.BuildRainBars(rain.Buckets.Select(b => b.PrecipitationMm).ToList(), 640, 120, 12, 10, rainMax);
+                }
+                <svg class="chart rain-chart" viewBox="0 0 640 148" role="img" aria-label="Precipitation over the next two hours">
+                    @foreach (var bar in rainChart)
+                    {
+                        <rect x="@F(bar.X)" y="@F(bar.Y)" width="@F(bar.Width)" height="@F(Math.Max(bar.Height, bar.Value > 0 ? 3 : 1))" rx="4" class="chart-bar"></rect>
+                    }
+                </svg>
+                <div class="rain-labels">
+                    @foreach (var bucket in rain.Buckets)
+                    {
+                        <span>@bucket.Time.ToString("h:mm")</span>
+                    }
+                </div>
+            </section>
+
+            <section class="detail-grid" aria-label="Weather details">
+                <article class="card detail-card">
+                    <h2>Wind</h2>
+                    <p class="detail-value">@UnitConverter.FormatWind(current.WindSpeedKmh, State.Units.WindSpeed)</p>
+                    <p>Gusts @UnitConverter.FormatWind(current.WindGustsKmh, State.Units.WindSpeed)</p>
+                    <div class="compass" style="--deg:@current.WindDirectionDeg">
+                        <span class="compass-arrow" aria-hidden="true"></span>
+                        <span>@WeatherHelpers.CompassDirection(current.WindDirectionDeg) · @current.WindDirectionDeg°</span>
+                    </div>
+                </article>
+                <article class="card detail-card">
+                    <h2>Humidity</h2>
+                    <p class="detail-value">@current.RelativeHumidity%</p>
+                    <p>Dew point @UnitConverter.FormatTemperature(current.DewPointC, State.Units.Temperature)</p>
+                </article>
+                <article class="card detail-card">
+                    <h2>UV index</h2>
+                    <p class="detail-value">@current.UvIndex.ToString("0.0")</p>
+                    <p class="pill @WeatherHelpers.UvCssClass(current.UvIndex)">@WeatherHelpers.UvRiskBand(current.UvIndex)</p>
+                </article>
+                <article class="card detail-card">
+                    <h2>Pressure</h2>
+                    <p class="detail-value">@UnitConverter.FormatPressure(current.SurfacePressureHpa, State.Units.Pressure)</p>
+                    <p>Surface pressure</p>
+                </article>
+                <article class="card detail-card">
+                    <h2>Visibility</h2>
+                    <p class="detail-value">@UnitConverter.FormatVisibility(current.VisibilityM, State.Units.Distance)</p>
+                    <p>Horizontal visibility</p>
+                </article>
+                <article class="card detail-card">
+                    <h2>Sunrise & sunset</h2>
+                    @if (today?.Sunrise is { } sunrise && today.Sunset is { } sunset)
+                    {
+                        var progress = ChartGeometry.DaylightProgress(State.LocationNow, sunrise, sunset);
+                        <p class="detail-value">@WeatherHelpers.FormatLocalTime(sunrise)</p>
+                        <p>Sunset @WeatherHelpers.FormatLocalTime(sunset)</p>
+                        <div class="daylight-track" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="@((int)(progress * 100))" aria-label="Daylight progress">
+                            <span style="width:@F(progress * 100)%"></span>
+                        </div>
+                    }
+                    else
+                    {
+                        <p>Sun times unavailable</p>
+                    }
+                </article>
+                <article class="card detail-card">
+                    <h2>Moon</h2>
+                    <MoonGlyph Phase="moon.Phase" />
+                    <p class="detail-value">@moon.Name</p>
+                    <p>@((moon.Illumination * 100).ToString("0"))% illuminated</p>
+                </article>
+                <article class="card detail-card aqi-card">
+                    <h2>Air quality</h2>
+                    @if (State.AirQuality is { } air)
+                    {
+                        var band = AqiClassifier.Classify(air.UsAqi);
+                        <p class="detail-value">@air.UsAqi</p>
+                        <p class="pill @AqiClassifier.CssClass(band.Category)">US AQI · @band.Label</p>
+                        <p>PM2.5 @air.Pm25.ToString("0.0") μg/m³</p>
+                        <p>PM10 @air.Pm10.ToString("0.0") μg/m³</p>
+                    }
+                    else
+                    {
+                        <p>Air quality unavailable</p>
+                    }
+                </article>
+            </section>
+        }
+    </main>
+
+    @if (State.LocationsOpen)
+    {
+        <aside id="locations-panel" class="drawer" aria-label="Saved locations">
+            <div class="drawer-head">
+                <h2>Saved locations</h2>
+                <button type="button" class="ghost-btn" @onclick="() => ToggleLocations()">Close</button>
+            </div>
+            <ul class="location-list">
+                @for (var i = 0; i < State.Locations.Locations.Count; i++)
+                {
+                    var location = State.Locations.Locations[i];
+                    var index = i;
+                    <li class="@(location.Id == State.Active.Id ? "active" : null)">
+                        <button type="button" class="location-select" @onclick="() => State.SelectLocationAsync(location)">
+                            <strong>@location.DisplayName</strong>
+                            <span>@location.Subtitle</span>
+                        </button>
+                        <div class="location-tools">
+                            <button type="button" class="icon-btn" disabled="@(index == 0)" aria-label="@($"Move {location.Name} up")" @onclick="() => State.MoveLocationAsync(location.Id, -1)">↑</button>
+                            <button type="button" class="icon-btn" disabled="@(index == State.Locations.Locations.Count - 1)" aria-label="@($"Move {location.Name} down")" @onclick="() => State.MoveLocationAsync(location.Id, 1)">↓</button>
+                            <button type="button" class="icon-btn" aria-label="@($"Remove {location.Name}")" @onclick="() => State.RemoveLocationAsync(location.Id)">✕</button>
+                        </div>
+                    </li>
+                }
+            </ul>
+        </aside>
+    }
+
+    @if (State.SettingsOpen)
+    {
+        <aside id="settings-panel" class="drawer" aria-label="Settings">
+            <div class="drawer-head">
+                <h2>Settings</h2>
+                <button type="button" class="ghost-btn" @onclick="() => ToggleSettings()">Close</button>
+            </div>
+            <fieldset>
+                <legend>Temperature</legend>
+                <label><input type="radio" name="temp" checked="@(State.Units.Temperature == TemperatureUnit.Celsius)" @onchange="() => SetTemp(TemperatureUnit.Celsius)" /> °C</label>
+                <label><input type="radio" name="temp" checked="@(State.Units.Temperature == TemperatureUnit.Fahrenheit)" @onchange="() => SetTemp(TemperatureUnit.Fahrenheit)" /> °F</label>
+            </fieldset>
+            <fieldset>
+                <legend>Wind</legend>
+                <label><input type="radio" name="wind" checked="@(State.Units.WindSpeed == WindSpeedUnit.KilometersPerHour)" @onchange="() => SetWind(WindSpeedUnit.KilometersPerHour)" /> km/h</label>
+                <label><input type="radio" name="wind" checked="@(State.Units.WindSpeed == WindSpeedUnit.MetersPerSecond)" @onchange="() => SetWind(WindSpeedUnit.MetersPerSecond)" /> m/s</label>
+                <label><input type="radio" name="wind" checked="@(State.Units.WindSpeed == WindSpeedUnit.MilesPerHour)" @onchange="() => SetWind(WindSpeedUnit.MilesPerHour)" /> mph</label>
+            </fieldset>
+            <fieldset>
+                <legend>Precipitation</legend>
+                <label><input type="radio" name="precip" checked="@(State.Units.Precipitation == PrecipitationUnit.Millimeters)" @onchange="() => SetPrecip(PrecipitationUnit.Millimeters)" /> mm</label>
+                <label><input type="radio" name="precip" checked="@(State.Units.Precipitation == PrecipitationUnit.Inches)" @onchange="() => SetPrecip(PrecipitationUnit.Inches)" /> in</label>
+            </fieldset>
+            <fieldset>
+                <legend>Theme</legend>
+                <label><input type="radio" name="theme" checked="@(State.Theme == ThemePreference.Dark)" @onchange="() => State.SetThemeAsync(ThemePreference.Dark)" /> Dark</label>
+                <label><input type="radio" name="theme" checked="@(State.Theme == ThemePreference.Light)" @onchange="() => State.SetThemeAsync(ThemePreference.Light)" /> Light</label>
+                <label><input type="radio" name="theme" checked="@(State.Theme == ThemePreference.System)" @onchange="() => State.SetThemeAsync(ThemePreference.System)" /> System</label>
+            </fieldset>
+        </aside>
+    }
+
+    <footer class="site-footer">
+        <p>
+            <a href="https://open-meteo.com/" rel="noopener noreferrer" target="_blank">Weather data by Open-Meteo.com</a>
+            ·
+            <a href="https://www.geonames.org/" rel="noopener noreferrer" target="_blank">Location data by GeoNames</a>
+            ·
+            <a href="https://www.pagasa.dost.gov.ph/" rel="noopener noreferrer" target="_blank">PAGASA typhoon and severe-weather bulletins</a>
+        </p>
+    </footer>
+</div>
+
+@code {
+    protected override async Task OnInitializedAsync()
+    {
+        State.Changed += OnChanged;
+        await State.InitializeAsync();
+    }
+
+    private void OnChanged() => InvokeAsync(StateHasChanged);
+
+    private async Task OnSearchInput(ChangeEventArgs args)
+    {
+        await State.SearchAsync(args.Value?.ToString() ?? string.Empty);
+    }
+
+    private Task UseMyLocation() => State.UseMyLocationAsync();
+    private Task Refresh() => State.RefreshAsync();
+
+    private void ToggleLocations()
+    {
+        State.LocationsOpen = !State.LocationsOpen;
+        if (State.LocationsOpen)
+        {
+            State.SettingsOpen = false;
+        }
+    }
+
+    private void ToggleSettings()
+    {
+        State.SettingsOpen = !State.SettingsOpen;
+        if (State.SettingsOpen)
+        {
+            State.LocationsOpen = false;
+        }
+    }
+
+    private Task SetTemp(TemperatureUnit unit)
+    {
+        var next = State.Units.Clone();
+        next.Temperature = unit;
+        return State.SetUnitsAsync(next);
+    }
+
+    private Task SetWind(WindSpeedUnit unit)
+    {
+        var next = State.Units.Clone();
+        next.WindSpeed = unit;
+        return State.SetUnitsAsync(next);
+    }
+
+    private Task SetPrecip(PrecipitationUnit unit)
+    {
+        var next = State.Units.Clone();
+        next.Precipitation = unit;
+        return State.SetUnitsAsync(next);
+    }
+
+    private static IReadOnlyList<HourlyPoint> OpenMeteoHours(ForecastBundle forecast) =>
+        Weather.Core.Api.OpenMeteoMapper.UpcomingHours(
+            forecast.Hourly,
+            DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromSeconds(forecast.UtcOffsetSeconds)),
+            48);
+
+    private static string FormatPlace(GeocodingResult result)
+    {
+        var parts = new[] { result.Admin1, result.Country }.Where(s => !string.IsNullOrWhiteSpace(s));
+        return string.Join(", ", parts);
+    }
+
+    private static string F(double value) => value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+
+    public void Dispose() => State.Changed -= OnChanged;
+}
