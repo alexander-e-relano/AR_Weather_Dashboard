@@ -18,14 +18,24 @@ window.arWeatherRadar = {
   },
   showFrame(urlTemplate) {
     if (!this.map || !window.L) return;
-    if (this.layer) {
-      this.map.removeLayer(this.layer);
-    }
-    this.layer = L.tileLayer(urlTemplate, {
+    if (this.layer && this.layer._url === urlTemplate) return;
+    const next = L.tileLayer(urlTemplate, {
       opacity: 0.72,
       maxZoom: 12,
       attribution: "RainViewer"
-    }).addTo(this.map);
+    });
+    const finish = () => {
+      if (this.pending !== next) return;
+      if (this.layer && this.layer !== next) {
+        this.map.removeLayer(this.layer);
+      }
+      this.layer = next;
+      this.pending = null;
+    };
+    next.once("load", finish);
+    next.addTo(this.map);
+    this.pending = next;
+    setTimeout(finish, 1200);
   },
   destroy() {
     if (this.map) {

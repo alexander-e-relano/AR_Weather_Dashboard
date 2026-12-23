@@ -338,6 +338,8 @@ public sealed class DashboardState : IAsyncDisposable
             IsRefreshing = forceRefresh || Forecast is not null;
             IsLoading = Forecast is null;
             Error = null;
+            Marine = null;
+            Historical = null;
             Notify();
 
             await SyncUrlAsync();
