@@ -10,14 +10,15 @@ const offlineAssetsExclude = [ /^service-worker\.js$/ ];
 
 const base = "/AR_Weather_Dashboard/";
 const baseUrl = new URL(base, self.origin);
-const manifestUrlList = self.assetsManifest.assets.map(asset => new URL(asset.url, baseUrl).href);
 
 async function onInstall(event) {
     const assetsRequests = self.assetsManifest.assets
         .filter(asset => offlineAssetsInclude.some(pattern => pattern.test(asset.url)))
         .filter(asset => !offlineAssetsExclude.some(pattern => pattern.test(asset.url)))
         .map(asset => new Request(new URL(asset.url, baseUrl), { integrity: asset.hash, cache: 'no-cache' }));
-    await caches.open(cacheName).then(cache => cache.addAll(assetsRequests));
+    const cache = await caches.open(cacheName);
+    await cache.addAll(assetsRequests);
+    await cache.add(new Request(new URL('index.html', baseUrl), { cache: 'reload' }));
     self.skipWaiting();
 }
 
@@ -39,11 +40,31 @@ async function onFetch(event) {
         return fetch(event.request);
     }
 
-    const shouldServeIndexHtml = event.request.mode === 'navigate'
-        && !manifestUrlList.some(item => item === event.request.url);
+    if (event.request.mode === 'navigate') {
+        try {
+            const fresh = await fetch(event.request);
+            const cache = await caches.open(cacheName);
+            cache.put(new URL('index.html', baseUrl), fresh.clone());
+            return fresh;
+        } catch {
+            const cache = await caches.open(cacheName);
+            return (await cache.match(new URL('index.html', baseUrl))) || Response.error();
+        }
+    }
 
-    const request = shouldServeIndexHtml ? new URL('index.html', baseUrl) : event.request;
     const cache = await caches.open(cacheName);
-    const cachedResponse = await cache.match(request);
-    return cachedResponse || fetch(event.request);
+    const cached = await cache.match(event.request);
+    if (cached) {
+        return cached;
+    }
+
+    try {
+        const fresh = await fetch(event.request);
+        if (fresh.ok) {
+            cache.put(event.request, fresh.clone());
+        }
+        return fresh;
+    } catch {
+        return cached || Response.error();
+    }
 }

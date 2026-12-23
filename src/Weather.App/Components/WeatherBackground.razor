@@ -1,0 +1,14 @@
+<div class="wx-bg @CssClass @(Enabled ? "is-animated" : "is-static")" aria-hidden="true">
+    <div class="wx-layer wx-sky"></div>
+    <div class="wx-layer wx-stars"></div>
+    <div class="wx-layer wx-clouds"></div>
+    <div class="wx-layer wx-precip"></div>
+    <div class="wx-layer wx-flash"></div>
+</div>
+
+@code {
+    [Parameter] public WeatherBackgroundKind Kind { get; set; }
+    [Parameter] public bool Enabled { get; set; } = true;
+
+    private string CssClass => WeatherBackgroundClassifier.CssClass(Kind);
+}

@@ -1,0 +1,110 @@
+@inject IJSRuntime Js
+@implements IAsyncDisposable
+
+<div class="radar-card">
+    <p class="muted">RainViewer shows recent and past precipitation radar, not a future forecast.</p>
+    <div id="@MapId" class="radar-map" role="img" aria-label="Precipitation radar map"></div>
+    <div class="radar-controls">
+        <button type="button" class="solid-btn" @onclick="TogglePlay">@(Playing ? "Pause" : "Play")</button>
+        <label class="sr-only" for="radar-scrubber">Radar timeline</label>
+        <input id="radar-scrubber" type="range" min="0" max="@MaxIndex" value="@FrameIndex" @oninput="OnScrub" />
+        <span data-radar-time>@FrameLabel</span>
+        <span class="sr-only" data-radar-index>@FrameIndex</span>
+    </div>
+    <p class="muted">Radar © <a href="https://www.rainviewer.com/" target="_blank" rel="noopener noreferrer">RainViewer</a> · Map © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a></p>
+</div>
+
+@code {
+    [Parameter] public double Latitude { get; set; }
+    [Parameter] public double Longitude { get; set; }
+    [Parameter] public int UtcOffsetSeconds { get; set; }
+    [Parameter] public IReadOnlyList<RainViewerFrame> Frames { get; set; } = [];
+
+    private readonly string MapId = "radar-map";
+    private int FrameIndex;
+    private bool Playing;
+    private bool Ready;
+    private System.Threading.Timer? _timer;
+
+    private int MaxIndex => Math.Max(0, Frames.Count - 1);
+
+    private string FrameLabel
+    {
+        get
+        {
+            if (Frames.Count == 0) return "No radar frames";
+            var local = RainViewerParser.ToLocationTime(Frames[FrameIndex].UnixTime, UtcOffsetSeconds);
+            return local.ToString("h:mm tt");
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (Frames.Count == 0) return;
+        if (!Ready)
+        {
+            await Js.InvokeVoidAsync("arWeatherRadar.init", MapId, Latitude, Longitude);
+            Ready = true;
+        }
+
+        await ShowFrameAsync(FrameIndex);
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (FrameIndex > MaxIndex) FrameIndex = MaxIndex;
+    }
+
+    private async Task TogglePlay()
+    {
+        Playing = !Playing;
+        if (Playing)
+        {
+            _timer ??= new System.Threading.Timer(async _ =>
+            {
+                FrameIndex = FrameIndex >= MaxIndex ? 0 : FrameIndex + 1;
+                await InvokeAsync(async () =>
+                {
+                    await ShowFrameAsync(FrameIndex);
+                    StateHasChanged();
+                });
+            }, null, 700, 700);
+        }
+        else
+        {
+            _timer?.Dispose();
+            _timer = null;
+        }
+    }
+
+    private async Task OnScrub(ChangeEventArgs args)
+    {
+        if (int.TryParse(args.Value?.ToString(), out var index))
+        {
+            FrameIndex = Math.Clamp(index, 0, MaxIndex);
+            Playing = false;
+            _timer?.Dispose();
+            _timer = null;
+            await ShowFrameAsync(FrameIndex);
+        }
+    }
+
+    private async Task ShowFrameAsync(int index)
+    {
+        if (!Ready || Frames.Count == 0) return;
+        await Js.InvokeVoidAsync("arWeatherRadar.showFrame", Frames[index].TileUrlTemplate);
+        await Js.InvokeVoidAsync("arWeatherRadar.setView", Latitude, Longitude);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _timer?.Dispose();
+        try
+        {
+            await Js.InvokeVoidAsync("arWeatherRadar.destroy");
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    }
+}

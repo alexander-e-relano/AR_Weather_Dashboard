@@ -1,0 +1,26 @@
+<section class="card dashboard-card" data-card="@CardId" aria-labelledby="@HeadingId">
+    <div class="card-head">
+        <h2 id="@HeadingId">@Title</h2>
+        <div class="card-tools">
+            @if (Subtitle is not null)
+            {
+                <p>@Subtitle</p>
+            }
+            <button type="button" class="icon-btn" disabled="@IsFirst" aria-label="@($"Move {Title} up")" @onclick="() => OnMove.InvokeAsync(-1)">↑</button>
+            <button type="button" class="icon-btn" disabled="@IsLast" aria-label="@($"Move {Title} down")" @onclick="() => OnMove.InvokeAsync(1)">↓</button>
+        </div>
+    </div>
+    @ChildContent
+</section>
+
+@code {
+    [Parameter] public required string CardId { get; set; }
+    [Parameter] public required string Title { get; set; }
+    [Parameter] public string? Subtitle { get; set; }
+    [Parameter] public bool IsFirst { get; set; }
+    [Parameter] public bool IsLast { get; set; }
+    [Parameter] public EventCallback<int> OnMove { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private string HeadingId => $"{CardId}-heading";
+}

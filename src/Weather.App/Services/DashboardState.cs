@@ -1,6 +1,7 @@
 using System.Globalization;
 using Microsoft.JSInterop;
 using Weather.App.Clients;
+using Weather.Core.Api;
 using Weather.Core.Models;
 using Weather.Core.Weather;
 
@@ -12,31 +13,47 @@ public sealed class DashboardState : IAsyncDisposable
     public const string ActiveKey = "arweather.active";
     public const string UnitsKey = "arweather.units";
     public const string ThemeKey = "arweather.theme";
+    public const string SourceKey = "arweather.source";
+    public const string MotionKey = "arweather.motion";
+    public const string CardsKey = "arweather.cards";
 
-    private readonly IWeatherClient _weather;
+    private readonly OpenMeteoWeatherClient _openMeteo;
+    private readonly MetNorwayWeatherClient _metNorway;
     private readonly IAirQualityClient _airQuality;
     private readonly IGeocodingClient _geocoding;
+    private readonly IMarineClient _marine;
+    private readonly IHistoricalClient _historical;
+    private readonly IRadarClient _radar;
     private readonly BrowserStorage _storage;
     private readonly IJSRuntime _js;
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private DotNetObjectReference<DashboardState>? _themeRef;
+    private DotNetObjectReference<DashboardState>? _jsRef;
     private CancellationTokenSource? _searchCts;
 
     public DashboardState(
-        IWeatherClient weather,
+        OpenMeteoWeatherClient openMeteo,
+        MetNorwayWeatherClient metNorway,
         IAirQualityClient airQuality,
         IGeocodingClient geocoding,
+        IMarineClient marine,
+        IHistoricalClient historical,
+        IRadarClient radar,
         BrowserStorage storage,
         IJSRuntime js)
     {
-        _weather = weather;
+        _openMeteo = openMeteo;
+        _metNorway = metNorway;
         _airQuality = airQuality;
         _geocoding = geocoding;
+        _marine = marine;
+        _historical = historical;
+        _radar = radar;
         _storage = storage;
         _js = js;
         Locations = new LocationListManager();
         Active = LocationListManager.DefaultManila;
         Units = UnitPreferences.Metric.Clone();
+        Cards = new CardOrderManager();
     }
 
     public event Action? Changed;
@@ -45,12 +62,20 @@ public sealed class DashboardState : IAsyncDisposable
     public SavedLocation Active { get; private set; }
     public UnitPreferences Units { get; private set; }
     public ThemePreference Theme { get; private set; } = ThemePreference.Dark;
+    public DataSourcePreference SourcePreference { get; private set; } = DataSourcePreference.Auto;
+    public WeatherDataSource ActiveSource { get; private set; } = WeatherDataSource.OpenMeteo;
+    public bool AnimatedBackgrounds { get; private set; } = true;
+    public CardOrderManager Cards { get; private set; }
     public ForecastBundle? Forecast { get; private set; }
     public AirQualitySnapshot? AirQuality { get; private set; }
+    public MarineSnapshot? Marine { get; private set; }
+    public HistoricalComparison? Historical { get; private set; }
+    public IReadOnlyList<RainViewerFrame> RadarFrames { get; private set; } = [];
     public bool IsLoading { get; private set; } = true;
     public bool IsRefreshing { get; private set; }
     public string? Error { get; private set; }
     public string? OfflineBanner { get; private set; }
+    public bool IsOffline { get; private set; }
     public string SearchQuery { get; set; } = string.Empty;
     public IReadOnlyList<GeocodingResult> SearchResults { get; private set; } = [];
     public bool IsSearching { get; private set; }
@@ -58,6 +83,8 @@ public sealed class DashboardState : IAsyncDisposable
     public bool LocationsOpen { get; set; }
     public bool SettingsOpen { get; set; }
     public string? LocationNotice { get; private set; }
+    public bool CanInstall { get; private set; }
+    public bool IsInstalled { get; private set; }
 
     public DateTimeOffset LocationNow =>
         Forecast is null
@@ -70,10 +97,18 @@ public sealed class DashboardState : IAsyncDisposable
         Locations = new LocationListManager(storedLocations);
         Units = await _storage.GetAsync<UnitPreferences>(UnitsKey) ?? UnitPreferences.Metric.Clone();
         Theme = await _storage.GetAsync<ThemePreference?>(ThemeKey) ?? ThemePreference.Dark;
+        SourcePreference = await _storage.GetAsync<DataSourcePreference?>(SourceKey) ?? DataSourcePreference.Auto;
+        AnimatedBackgrounds = await _storage.GetAsync<bool?>(MotionKey) ?? true;
+        Cards = new CardOrderManager(await _storage.GetAsync<List<string>>(CardsKey));
         await ApplyThemeAsync();
 
-        _themeRef = DotNetObjectReference.Create(this);
-        await _js.InvokeVoidAsync("arWeather.watchSystemTheme", _themeRef);
+        _jsRef = DotNetObjectReference.Create(this);
+        await _js.InvokeVoidAsync("arWeather.watchSystemTheme", _jsRef);
+        await _js.InvokeVoidAsync("arWeather.watchConnectivity", _jsRef);
+        await _js.InvokeVoidAsync("arWeather.watchInstall", _jsRef);
+        IsOffline = await _js.InvokeAsync<bool>("arWeather.isOffline");
+        CanInstall = await _js.InvokeAsync<bool>("arWeather.canInstall");
+        IsInstalled = await _js.InvokeAsync<bool>("arWeather.isInstalled");
 
         var query = await _js.InvokeAsync<QueryLocation>("arWeather.readQuery");
         SavedLocation? fromQuery = null;
@@ -98,10 +133,7 @@ public sealed class DashboardState : IAsyncDisposable
         await LoadActiveAsync(forceRefresh: false);
     }
 
-    public async Task RefreshAsync()
-    {
-        await LoadActiveAsync(forceRefresh: true);
-    }
+    public Task RefreshAsync() => LoadActiveAsync(forceRefresh: true);
 
     public async Task SelectLocationAsync(SavedLocation location)
     {
@@ -114,10 +146,7 @@ public sealed class DashboardState : IAsyncDisposable
         await LoadActiveAsync(forceRefresh: false);
     }
 
-    public async Task AddSearchResultAsync(GeocodingResult result)
-    {
-        await SelectLocationAsync(result.ToSavedLocation());
-    }
+    public Task AddSearchResultAsync(GeocodingResult result) => SelectLocationAsync(result.ToSavedLocation());
 
     public async Task RemoveLocationAsync(string id)
     {
@@ -134,15 +163,8 @@ public sealed class DashboardState : IAsyncDisposable
 
     public async Task MoveLocationAsync(string id, int direction)
     {
-        if (direction < 0)
-        {
-            Locations.MoveUp(id);
-        }
-        else
-        {
-            Locations.MoveDown(id);
-        }
-
+        if (direction < 0) Locations.MoveUp(id);
+        else Locations.MoveDown(id);
         await PersistLocationsAsync();
         Notify();
     }
@@ -153,16 +175,13 @@ public sealed class DashboardState : IAsyncDisposable
         var result = await _js.InvokeAsync<GeoPositionResult>("arWeather.getCurrentPosition");
         if (result.Ok)
         {
-            var location = new SavedLocation
+            await SelectLocationAsync(new SavedLocation
             {
                 Id = SavedLocation.CreateId(result.Latitude, result.Longitude),
                 Name = "My location",
-                Region = null,
-                Country = null,
                 Latitude = result.Latitude,
                 Longitude = result.Longitude
-            };
-            await SelectLocationAsync(location);
+            });
             return;
         }
 
@@ -196,11 +215,7 @@ public sealed class DashboardState : IAsyncDisposable
         {
             await Task.Delay(220, token);
             var results = await _geocoding.SearchAsync(query, token);
-            if (token.IsCancellationRequested)
-            {
-                return;
-            }
-
+            if (token.IsCancellationRequested) return;
             SearchResults = results;
             SearchMessage = results.Count == 0 ? "No matching places found." : null;
         }
@@ -238,6 +253,43 @@ public sealed class DashboardState : IAsyncDisposable
         Notify();
     }
 
+    public async Task SetSourcePreferenceAsync(DataSourcePreference preference)
+    {
+        SourcePreference = preference;
+        await _storage.SetAsync(SourceKey, preference);
+        await LoadActiveAsync(forceRefresh: true);
+    }
+
+    public async Task SetAnimatedBackgroundsAsync(bool enabled)
+    {
+        AnimatedBackgrounds = enabled;
+        await _storage.SetAsync(MotionKey, enabled);
+        Notify();
+    }
+
+    public async Task MoveCardAsync(string id, int direction)
+    {
+        if (direction < 0) Cards.MoveUp(id);
+        else Cards.MoveDown(id);
+        await _storage.SetAsync(CardsKey, Cards.Order.ToList());
+        Notify();
+    }
+
+    public async Task ResetCardOrderAsync()
+    {
+        Cards.Reset();
+        await _storage.SetAsync(CardsKey, Cards.Order.ToList());
+        Notify();
+    }
+
+    public async Task InstallAsync()
+    {
+        await _js.InvokeVoidAsync("arWeather.installApp");
+        CanInstall = await _js.InvokeAsync<bool>("arWeather.canInstall");
+        IsInstalled = await _js.InvokeAsync<bool>("arWeather.isInstalled");
+        Notify();
+    }
+
     [JSInvokable]
     public async Task OnSystemThemeChanged()
     {
@@ -248,10 +300,32 @@ public sealed class DashboardState : IAsyncDisposable
         }
     }
 
+    [JSInvokable]
+    public Task OnConnectivityChanged(bool offline)
+    {
+        IsOffline = offline;
+        if (offline && Forecast is not null && OfflineBanner is null)
+        {
+            OfflineBanner = "You are offline. Showing the last saved forecast when available.";
+        }
+
+        Notify();
+        return Task.CompletedTask;
+    }
+
+    [JSInvokable]
+    public Task OnInstallStateChanged(bool canInstall, bool installed)
+    {
+        CanInstall = canInstall;
+        IsInstalled = installed;
+        Notify();
+        return Task.CompletedTask;
+    }
+
     public async ValueTask DisposeAsync()
     {
         _searchCts?.Cancel();
-        _themeRef?.Dispose();
+        _jsRef?.Dispose();
         _gate.Dispose();
         await Task.CompletedTask;
     }
@@ -273,26 +347,37 @@ public sealed class DashboardState : IAsyncDisposable
             var cached = await _storage.GetAsync<CachedForecastPayload>(cacheKey);
             var now = DateTimeOffset.UtcNow;
 
-            if (!forceRefresh && cached is not null && CacheFreshness.IsFresh(cached.CachedAtUtc, now))
+            if (!forceRefresh && cached is not null && CacheFreshness.IsFresh(cached.CachedAtUtc, now)
+                && SourceMatchesCache(cached))
             {
                 ApplyPayload(cached, offline: false);
+                await LoadExtrasAsync();
                 return;
             }
 
             try
             {
-                var forecastTask = _weather.GetForecastAsync(Active.Latitude, Active.Longitude);
-                var airTask = _airQuality.GetAirQualityAsync(Active.Latitude, Active.Longitude);
-                await Task.WhenAll(forecastTask, airTask);
+                var (forecast, source) = await FetchForecastAsync();
+                AirQualitySnapshot? air = null;
+                try
+                {
+                    air = await _airQuality.GetAirQualityAsync(Active.Latitude, Active.Longitude);
+                }
+                catch (Exception)
+                {
+                    air = cached?.AirQuality;
+                }
 
                 var payload = new CachedForecastPayload
                 {
-                    Forecast = forecastTask.Result,
-                    AirQuality = airTask.Result,
-                    CachedAtUtc = DateTimeOffset.UtcNow
+                    Forecast = forecast,
+                    AirQuality = air,
+                    CachedAtUtc = DateTimeOffset.UtcNow,
+                    Source = source
                 };
                 await _storage.SetAsync(cacheKey, payload);
                 ApplyPayload(payload, offline: false);
+                await LoadExtrasAsync();
             }
             catch (Exception)
             {
@@ -300,13 +385,14 @@ public sealed class DashboardState : IAsyncDisposable
                 {
                     ApplyPayload(cached, offline: true);
                     OfflineBanner = CacheFreshness.FormatOfflineBanner(cached.CachedAtUtc, DateTimeOffset.UtcNow);
+                    await LoadExtrasAsync();
                 }
                 else
                 {
                     Forecast = null;
                     AirQuality = null;
                     Error = "Weather data could not be loaded. Check your connection and try Refresh.";
-                    OfflineBanner = null;
+                    OfflineBanner = IsOffline ? "You are offline." : null;
                 }
             }
         }
@@ -319,13 +405,80 @@ public sealed class DashboardState : IAsyncDisposable
         }
     }
 
+    private async Task<(ForecastBundle Forecast, WeatherDataSource Source)> FetchForecastAsync()
+    {
+        Exception? last = null;
+        foreach (var source in WeatherSourceSelector.ResolveOrder(SourcePreference))
+        {
+            try
+            {
+                var forecast = source == WeatherDataSource.MetNorway
+                    ? await _metNorway.GetForecastAsync(Active.Latitude, Active.Longitude, Active.Timezone)
+                    : await _openMeteo.GetForecastAsync(Active.Latitude, Active.Longitude);
+                return (forecast, source);
+            }
+            catch (Exception ex)
+            {
+                last = ex;
+            }
+        }
+
+        throw last ?? new InvalidOperationException("No weather source succeeded.");
+    }
+
+    private async Task LoadExtrasAsync()
+    {
+        var lat = Active.Latitude;
+        var lon = Active.Longitude;
+        var today = Forecast?.Daily.FirstOrDefault();
+        var todayStats = today is null
+            ? null
+            : new HistoricalDayStats
+            {
+                Date = today.Date,
+                HighC = today.TemperatureMaxC,
+                LowC = today.TemperatureMinC,
+                MeanC = (today.TemperatureMaxC + today.TemperatureMinC) / 2.0,
+                PrecipitationMm = today.PrecipitationSumMm
+            };
+
+        var marineTask = Safe(() => _marine.GetMarineAsync(lat, lon));
+        var radarTask = Safe(() => _radar.GetPastFramesAsync());
+        var historyTask = todayStats is null
+            ? Task.FromResult<HistoricalComparison?>(null)
+            : Safe(() => _historical.GetComparisonAsync(lat, lon, todayStats.Date, todayStats, Forecast?.Timezone));
+
+        await Task.WhenAll(marineTask, radarTask, historyTask);
+        Marine = marineTask.Result ?? new MarineSnapshot { IsAvailable = false };
+        RadarFrames = radarTask.Result ?? [];
+        Historical = historyTask.Result;
+    }
+
+    private static async Task<T?> Safe<T>(Func<Task<T>> action)
+    {
+        try
+        {
+            return await action();
+        }
+        catch (Exception)
+        {
+            return default;
+        }
+    }
+
     private void ApplyPayload(CachedForecastPayload payload, bool offline)
     {
         Forecast = payload.Forecast;
         AirQuality = payload.AirQuality;
-        OfflineBanner = offline ? CacheFreshness.FormatOfflineBanner(payload.CachedAtUtc, DateTimeOffset.UtcNow) : null;
+        ActiveSource = payload.Source;
+        OfflineBanner = offline ? CacheFreshness.FormatOfflineBanner(payload.CachedAtUtc, DateTimeOffset.UtcNow) : (IsOffline ? "You are offline. Showing the last saved forecast when available." : null);
         Error = null;
     }
+
+    private bool SourceMatchesCache(CachedForecastPayload cached) =>
+        SourcePreference == DataSourcePreference.Auto ||
+        (SourcePreference == DataSourcePreference.OpenMeteo && cached.Source == WeatherDataSource.OpenMeteo) ||
+        (SourcePreference == DataSourcePreference.MetNorway && cached.Source == WeatherDataSource.MetNorway);
 
     private async Task PersistLocationsAsync()
     {
@@ -353,8 +506,8 @@ public sealed class DashboardState : IAsyncDisposable
         await _js.InvokeVoidAsync("arWeather.applyTheme", value);
     }
 
-    private static string CacheKey(SavedLocation location) =>
-        $"arweather.cache.{location.Latitude:F3}.{location.Longitude:F3}";
+    private string CacheKey(SavedLocation location) =>
+        $"arweather.cache.{location.Latitude:F3}.{location.Longitude:F3}.{SourcePreference}";
 
     private static bool TryParseCoord(string? value, out double number) =>
         double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out number);

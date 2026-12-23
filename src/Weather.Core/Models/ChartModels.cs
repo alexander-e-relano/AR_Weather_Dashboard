@@ -18,4 +18,5 @@ public sealed class CachedForecastPayload
     public required ForecastBundle Forecast { get; init; }
     public AirQualitySnapshot? AirQuality { get; init; }
     public required DateTimeOffset CachedAtUtc { get; init; }
+    public WeatherDataSource Source { get; init; } = WeatherDataSource.OpenMeteo;
 }

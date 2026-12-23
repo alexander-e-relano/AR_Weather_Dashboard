@@ -42,6 +42,54 @@ html, body {
     overflow-x: hidden;
 }
 
+.wx-bg {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+    overflow: hidden;
+}
+.app-shell { position: relative; z-index: 1; }
+.wx-layer { position: absolute; inset: 0; }
+.wx-clear-day .wx-sky { background: radial-gradient(circle at 80% 10%, rgba(245, 196, 81, 0.28), transparent 36%); }
+.wx-clear-night .wx-sky { background: radial-gradient(circle at 20% 0%, rgba(120, 150, 220, 0.18), transparent 40%); }
+.wx-clear-night .wx-stars {
+    background-image: radial-gradient(#fff 1px, transparent 1px);
+    background-size: 48px 48px;
+    opacity: 0.35;
+}
+.wx-cloudy .wx-clouds, .wx-fog .wx-clouds {
+    background:
+        radial-gradient(circle at 20% 20%, rgba(255,255,255,0.12), transparent 28%),
+        radial-gradient(circle at 70% 10%, rgba(255,255,255,0.1), transparent 30%);
+}
+.wx-rain .wx-precip, .wx-storm .wx-precip {
+    background-image: linear-gradient(rgba(180, 210, 240, 0.18) 1px, transparent 1px);
+    background-size: 14px 22px;
+}
+.wx-snow .wx-precip {
+    background-image: radial-gradient(#fff 1.4px, transparent 1.6px);
+    background-size: 28px 28px;
+    opacity: 0.45;
+}
+.wx-storm .wx-flash { background: rgba(255,255,255,0.0); }
+.wx-bg.is-animated.wx-rain .wx-precip,
+.wx-bg.is-animated.wx-storm .wx-precip { animation: rain-fall 0.7s linear infinite; }
+.wx-bg.is-animated.wx-snow .wx-precip { animation: snow-fall 6s linear infinite; }
+.wx-bg.is-animated.wx-cloudy .wx-clouds,
+.wx-bg.is-animated.wx-fog .wx-clouds { animation: cloud-drift 18s ease-in-out infinite alternate; }
+.wx-bg.is-animated.wx-storm .wx-flash { animation: storm-flash 5.5s ease-in-out infinite; }
+.wx-bg.is-static .wx-layer { animation: none !important; }
+
+@keyframes rain-fall { from { background-position: 0 0; } to { background-position: 0 22px; } }
+@keyframes snow-fall { from { background-position: 0 0; } to { background-position: 12px 28px; } }
+@keyframes cloud-drift { from { transform: translateX(-2%); } to { transform: translateX(2%); } }
+@keyframes storm-flash { 0%, 92%, 100% { background: transparent; } 94% { background: rgba(255,255,255,0.12); } }
+
+@media (prefers-reduced-motion: reduce) {
+    .wx-bg .wx-layer { animation: none !important; }
+}
+
 body { line-height: 1.45; }
 
 a { color: var(--accent); }
@@ -378,6 +426,32 @@ fieldset {
 }
 legend { padding: 0 0.3rem; color: var(--muted); }
 
+.source-badge {
+    display: inline-flex;
+    margin: 0.2rem 0 0;
+    padding: 0.15rem 0.55rem;
+    border-radius: 999px;
+    background: rgba(255,255,255,0.18);
+    font-size: 0.82rem;
+    font-weight: 650;
+}
+.card-tools { display: flex; align-items: center; gap: 0.4rem; }
+.radar-map { height: 280px; width: 100%; border-radius: 0.9rem; overflow: hidden; margin: 0.6rem 0; }
+.radar-controls { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; }
+.radar-controls input[type="range"] { flex: 1 1 10rem; }
+.marine-grid, .history-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.8rem; }
+.marine-outlook { margin: 0.8rem 0 0; padding-left: 1.1rem; }
+.delta-badge {
+    display: inline-flex;
+    margin-top: 0.3rem;
+    padding: 0.15rem 0.5rem;
+    border-radius: 999px;
+    background: var(--bg-soft);
+    font-weight: 650;
+}
+.inland-note { margin: 0; }
+.detail-card h3 { font-size: 0.92rem; color: var(--muted); font-weight: 600; margin: 0; }
+
 .site-footer {
     margin-top: 1.4rem;
     color: var(--muted);
@@ -410,4 +484,6 @@ legend { padding: 0 0.3rem; color: var(--muted); }
     .daily-row { grid-template-columns: 4.6rem 2rem 2.4rem 3rem 1fr 3rem; font-size: 0.92rem; }
     .detail-grid { grid-template-columns: 1fr; }
     .rain-labels { font-size: 0.68rem; }
+    .marine-grid, .history-grid { grid-template-columns: 1fr; }
+    .radar-map { height: 220px; }
 }

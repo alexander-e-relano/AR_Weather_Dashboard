@@ -80,5 +80,47 @@ window.arWeather = {
         { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 }
       );
     });
+  },
+  watchConnectivity(dotNetRef) {
+    const notify = () => {
+      if (dotNetRef) {
+        dotNetRef.invokeMethodAsync("OnConnectivityChanged", !navigator.onLine);
+      }
+    };
+    window.addEventListener("online", notify);
+    window.addEventListener("offline", notify);
+  },
+  isOffline() {
+    return !navigator.onLine;
+  },
+  watchInstall(dotNetRef) {
+    window.arWeather._installRef = dotNetRef;
+    window.addEventListener("beforeinstallprompt", (event) => {
+      event.preventDefault();
+      window.arWeather._deferredPrompt = event;
+      if (dotNetRef) {
+        dotNetRef.invokeMethodAsync("OnInstallStateChanged", true, window.arWeather.isInstalled());
+      }
+    });
+    window.addEventListener("appinstalled", () => {
+      window.arWeather._deferredPrompt = null;
+      if (dotNetRef) {
+        dotNetRef.invokeMethodAsync("OnInstallStateChanged", false, true);
+      }
+    });
+  },
+  canInstall() {
+    return !!window.arWeather._deferredPrompt;
+  },
+  isInstalled() {
+    return window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+  },
+  async installApp() {
+    const promptEvent = window.arWeather._deferredPrompt;
+    if (!promptEvent) return false;
+    promptEvent.prompt();
+    const choice = await promptEvent.userChoice;
+    window.arWeather._deferredPrompt = null;
+    return choice && choice.outcome === "accepted";
   }
 };
