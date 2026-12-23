@@ -1,0 +1,80 @@
+name: Deploy AR Weather
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Restore
+        run: dotnet restore ARWeather.slnx
+
+      - name: Test
+        run: dotnet test ARWeather.slnx --no-restore --nologo
+
+  deploy:
+    if: github.event_name != 'pull_request'
+    needs: test
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Restore
+        run: dotnet restore ARWeather.slnx
+
+      - name: Test
+        run: dotnet test ARWeather.slnx --no-restore --nologo
+
+      - name: Publish
+        run: dotnet publish src/Weather.App/Weather.App.csproj -c Release -o publish
+
+      - name: Prepare GitHub Pages artifact
+        run: |
+          PUBLISH_DIR="publish/wwwroot"
+          sed -i 's|<base href="[^"]*" />|<base href="/AR_Weather_Dashboard/" />|' "$PUBLISH_DIR/index.html"
+          cp "$PUBLISH_DIR/index.html" "$PUBLISH_DIR/404.html"
+          touch "$PUBLISH_DIR/.nojekyll"
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: publish/wwwroot
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

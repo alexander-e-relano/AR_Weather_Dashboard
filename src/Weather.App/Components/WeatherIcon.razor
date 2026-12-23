@@ -1,0 +1,87 @@
+<svg class="weather-icon @CssClass" viewBox="0 0 64 64" role="img" aria-hidden="true" focusable="false">
+    @switch (IconKey)
+    {
+        case "clear-day":
+            <circle cx="32" cy="32" r="12" fill="#f5c451" />
+            <g stroke="#f5c451" stroke-width="3" stroke-linecap="round">
+                <path d="M32 8v6M32 50v6M8 32h6M50 32h6M14 14l4 4M46 46l4 4M50 14l-4 4M18 46l-4 4" />
+            </g>
+            break;
+        case "clear-night":
+            <path d="M38 12a18 18 0 1 0 14 28 16 16 0 1 1-14-28z" fill="#d7e4ff" />
+            break;
+        case "mainly-clear-day":
+            <circle cx="26" cy="26" r="10" fill="#f5c451" />
+            <path d="M22 44h24a10 10 0 0 0 0-20 12 12 0 0 0-23-3 9 9 0 0 0-1 23z" fill="#d9e4f2" />
+            break;
+        case "mainly-clear-night":
+            <path d="M34 14a12 12 0 1 0 10 20 11 11 0 1 1-10-20z" fill="#d7e4ff" />
+            <path d="M20 46h26a9 9 0 0 0 0-18 11 11 0 0 0-21-3 8 8 0 0 0-5 21z" fill="#c5d2e6" />
+            break;
+        case "partly-cloudy-day":
+            <circle cx="24" cy="24" r="9" fill="#f5c451" />
+            <path d="M20 46h28a11 11 0 0 0 0-22 13 13 0 0 0-25-3 10 10 0 0 0-3 25z" fill="#d9e4f2" />
+            break;
+        case "partly-cloudy-night":
+            <path d="M30 16a11 11 0 1 0 9 18 10 10 0 1 1-9-18z" fill="#d7e4ff" />
+            <path d="M18 48h30a11 11 0 0 0 0-22 13 13 0 0 0-25-3 10 10 0 0 0-5 25z" fill="#c5d2e6" />
+            break;
+        case "overcast":
+            <path d="M16 42h32a10 10 0 0 0 1-20 14 14 0 0 0-27-2 11 11 0 0 0-6 22z" fill="#b7c4d6" />
+            <path d="M12 50h28a8 8 0 0 0 0-16 11 11 0 0 0-21-2 9 9 0 0 0-7 18z" fill="#9aabc0" />
+            break;
+        case "fog":
+            <g stroke="#c5d0de" stroke-width="3" stroke-linecap="round">
+                <path d="M12 24h40M16 32h36M10 40h40M18 48h28" />
+            </g>
+            break;
+        case "drizzle":
+            <path d="M18 34h28a10 10 0 0 0 0-20 13 13 0 0 0-25-3 10 10 0 0 0-3 23z" fill="#c5d2e6" />
+            <g stroke="#7eb6d9" stroke-width="2.5" stroke-linecap="round">
+                <path d="M24 42v6M32 44v6M40 42v6" />
+            </g>
+            break;
+        case "rain":
+        case "showers":
+            <path d="M18 32h28a10 10 0 0 0 0-20 13 13 0 0 0-25-3 10 10 0 0 0-3 23z" fill="#c5d2e6" />
+            <g stroke="#5aa0d6" stroke-width="2.5" stroke-linecap="round">
+                <path d="M22 40l-3 10M32 40l-3 10M42 40l-3 10" />
+            </g>
+            break;
+        case "heavy-rain":
+            <path d="M16 30h32a11 11 0 0 0 0-22 14 14 0 0 0-27-3 11 11 0 0 0-5 25z" fill="#b7c4d6" />
+            <g stroke="#3d8ec9" stroke-width="3" stroke-linecap="round">
+                <path d="M20 38l-4 12M30 38l-4 12M40 38l-4 12M50 38l-4 12" />
+            </g>
+            break;
+        case "sleet":
+            <path d="M18 32h28a10 10 0 0 0 0-20 13 13 0 0 0-25-3 10 10 0 0 0-3 23z" fill="#c5d2e6" />
+            <g stroke="#8ec4ea" stroke-width="2.5" stroke-linecap="round">
+                <path d="M24 40v8M40 40v8" />
+            </g>
+            <circle cx="32" cy="46" r="2.2" fill="#e8f4ff" />
+            break;
+        case "snow":
+        case "heavy-snow":
+            <path d="M18 32h28a10 10 0 0 0 0-20 13 13 0 0 0-25-3 10 10 0 0 0-3 23z" fill="#d9e4f2" />
+            <g fill="#eef6ff">
+                <circle cx="24" cy="44" r="2.4" />
+                <circle cx="32" cy="50" r="2.4" />
+                <circle cx="40" cy="44" r="2.4" />
+            </g>
+            break;
+        case "thunderstorm":
+            <path d="M16 30h32a11 11 0 0 0 0-22 14 14 0 0 0-27-3 11 11 0 0 0-5 25z" fill="#9aabc0" />
+            <path d="M30 34l-6 12h8l-4 12 14-16h-8l6-8z" fill="#f5c451" />
+            break;
+        default:
+            <circle cx="24" cy="24" r="9" fill="#f5c451" />
+            <path d="M20 46h28a11 11 0 0 0 0-22 13 13 0 0 0-25-3 10 10 0 0 0-3 25z" fill="#d9e4f2" />
+            break;
+    }
+</svg>
+
+@code {
+    [Parameter] public string IconKey { get; set; } = "partly-cloudy-day";
+    [Parameter] public string? CssClass { get; set; }
+}
