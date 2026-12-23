@@ -1,6 +1,7 @@
 window.arWeatherRadar = {
   map: null,
-  layer: null,
+  layers: {},
+  current: null,
   init(elementId, lat, lon) {
     if (!window.L) return;
     this.destroy();
@@ -18,30 +19,24 @@ window.arWeatherRadar = {
   },
   showFrame(urlTemplate) {
     if (!this.map || !window.L) return;
-    if (this.layer && this.layer._url === urlTemplate) return;
-    const next = L.tileLayer(urlTemplate, {
-      opacity: 0.72,
-      maxZoom: 12,
-      attribution: "RainViewer"
+    if (!this.layers[urlTemplate]) {
+      this.layers[urlTemplate] = L.tileLayer(urlTemplate, {
+        opacity: 0.72,
+        maxZoom: 12,
+        attribution: "RainViewer"
+      }).addTo(this.map);
+    }
+    Object.entries(this.layers).forEach(([url, layer]) => {
+      layer.setOpacity(url === urlTemplate ? 0.72 : 0);
     });
-    const finish = () => {
-      if (this.pending !== next) return;
-      if (this.layer && this.layer !== next) {
-        this.map.removeLayer(this.layer);
-      }
-      this.layer = next;
-      this.pending = null;
-    };
-    next.once("load", finish);
-    next.addTo(this.map);
-    this.pending = next;
-    setTimeout(finish, 1200);
+    this.current = urlTemplate;
   },
   destroy() {
     if (this.map) {
       this.map.remove();
       this.map = null;
-      this.layer = null;
+      this.layers = {};
+      this.current = null;
     }
   }
 };
